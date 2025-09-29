@@ -1,0 +1,211 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// MODELOS
+enum EstadoTicket {
+  PENDIENTE
+  ASIGNADO
+  EN_PROGRESO
+  RESUELTO
+  CERRADO
+}
+
+enum EstadoTecnico {
+  PENDIENTE
+  ASIGNADO
+  EN_PROGRESO
+  RESUELTO
+  CERRADO
+}
+
+enum Prioridad {
+  BAJA
+  MEDIA
+  ALTA
+}
+
+enum MetodoAsignacion {
+  AUTOMATICO
+  MANUAL
+}
+
+enum TipoNotificacion {
+  ASIGNACION
+  CAMBIO_ESTADO
+  OBSERVACION
+  LOGIN
+  OTRO
+}
+
+enum Rol {
+  ADMIN
+  TECNICO
+  CLIENTE
+}
+/// Usuarios del sistema (Clientes, Técnicos y Administradores)
+model Usuario {
+  id         Int       @id @default(autoincrement())
+  correo     String    @unique
+  contrasena String
+  nombre     String?
+  rol        Rol
+  creadoEn   DateTime  @default(now())
+  ultimoInicio           DateTime?
+
+  tecnico        Tecnico?
+  tickets        Ticket[]        @relation("TicketsCreados")
+  notifs         Notificacion[]  @relation("NotifsRecibidas")
+  valoraciones   Valoracion[]
+  comentarios    Comentario[]    @relation("UsuarioComentarios")
+}
+
+/// Perfil de técnico vinculado a un usuario
+model Tecnico {
+  id        Int       @id @default(autoincrement())
+  usuario   Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  usuarioId Int       @unique
+  carga     Int       @default(0)
+  rating    Float?
+  estado    EstadoTecnico
+
+  especialidades TecnicoEspecialidad[]
+  asignaciones   Asignacion[]
+  ticketsAsignados Ticket[] @relation("TicketsAsignados")
+}
+
+/// Especialidades técnicas
+model Especialidad {
+  id       Int    @id @default(autoincrement())
+  nombre   String
+  tecnicos TecnicoEspecialidad[]
+}
+
+/// Relación entre técnico y especialidad
+model TecnicoEspecialidad {
+  id             Int          @id @default(autoincrement())
+  tecnico        Tecnico      @relation(fields: [tecnicoId], references: [id])
+  tecnicoId      Int
+  especialidad   Especialidad @relation(fields: [especialidadId], references: [id])
+  especialidadId Int
+}
+
+/// Acuerdo de Nivel de Servicio (SLA)
+model Sla {
+  id        Int     @id @default(autoincrement())
+  nombre    String
+  respMax   Int
+  resolMax  Int
+  categorias Categoria[]
+}
+
+/// Categoría de ticket
+model Categoria {
+  id         Int        @id @default(autoincrement())
+  nombre     String
+  slaId      Int?
+  sla        Sla?       @relation(fields: [slaId], references: [id])
+  tickets    Ticket[]
+}
+
+/// Ticket de soporte
+model Ticket {
+  id          Int          @id @default(autoincrement())
+  codigo      String       @unique
+  titulo      String
+  descripcion String
+  estado      EstadoTicket @default(PENDIENTE)
+  prioridad   Prioridad    @default(MEDIA)
+  creadoEn    DateTime     @default(now())
+  cerradoEn   DateTime?
+
+  creador     Usuario      @relation("TicketsCreados", fields: [creadorId], references: [id])
+  creadorId   Int
+
+  asignadoA   Tecnico?     @relation("TicketsAsignados", fields: [tecnicoId], references: [id])
+  tecnicoId   Int?
+
+  categoria   Categoria?   @relation(fields: [categoriaId], references: [id])
+  categoriaId Int?
+
+  historial    TicketHistorial[]
+  adjuntos     Adjunto[]
+  asignaciones Asignacion[]
+  valoracion   Valoracion?
+  comentarios  Comentario[]
+}
+
+/// Historial de cambios de un ticket
+model TicketHistorial {
+  id          Int          @id @default(autoincrement())
+  ticket      Ticket       @relation(fields: [ticketId], references: [id])
+  ticketId    Int
+  estadoAnt   EstadoTicket
+  estadoNuevo EstadoTicket
+  creadoEn    DateTime     @default(now())
+}
+
+/// Adjuntos asociados a un ticket
+model Adjunto {
+  id       Int     @id @default(autoincrement())
+  imagen      String
+  ticket   Ticket? @relation(fields: [ticketId], references: [id])
+  ticketId Int?
+}
+
+/// Asignación de un ticket a un técnico
+model Asignacion {
+  id        Int      @id @default(autoincrement())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id])
+  ticketId  Int
+  tecnico   Tecnico  @relation(fields: [tecnicoId], references: [id])
+  tecnicoId Int
+  metodo    MetodoAsignacion
+  creadoEn  DateTime @default(now())
+}
+
+/// Notificaciones dentro del sistema
+model Notificacion {
+  id        Int       @id @default(autoincrement())
+  tipo      TipoNotificacion
+  datos     Json?
+  leida     Boolean   @default(false)
+  creadoEn  DateTime  @default(now())
+  usuario   Usuario   @relation("NotifsRecibidas", fields: [usuarioId], references: [id])
+  usuarioId Int
+}
+
+/// Valoración de ticket
+model Valoracion {
+  id        Int     @id @default(autoincrement())
+  puntaje   Int
+  comentario String?
+  ticket    Ticket  @relation(fields: [ticketId], references: [id])
+  ticketId  Int     @unique
+  usuario   Usuario @relation(fields: [usuarioId], references: [id])
+  usuarioId Int
+}
+
+/// Comentarios dentro de un ticket
+model Comentario {
+  id        Int     @id @default(autoincrement())
+  contenido String
+  creadoEn  DateTime @default(now())
+  ticket    Ticket  @relation(fields: [ticketId], references: [id])
+  ticketId  Int
+
+  autor     Usuario @relation("UsuarioComentarios", fields: [usuarioId], references: [id])
+  usuarioId Int
+}
